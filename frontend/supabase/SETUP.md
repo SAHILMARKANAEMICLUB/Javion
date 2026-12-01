@@ -1,84 +1,68 @@
-# Supabase setup (Hostinger Single + free Supabase)
+# MySQL setup
 
-## 1. Create project
-1. Go to https://supabase.com → New project
-2. Save the database password
-3. Open **Project Settings → API**
-4. Copy **Project URL** and **anon public** key
+The site no longer uses Supabase. Product data, admin login, and uploaded images go through the Node API in `backend/`, which stores rows in MySQL.
 
-## 2. Configure the React app
+## 1. Create the environment file
+
 ```bash
-cd frontend
-cp .env.example .env.local
-# paste URL + anon key into .env.local
+cd backend
+cp .env.example .env
 ```
 
-Restart `npm start` after editing `.env.local`.
+Set `MYSQL_USER`, `MYSQL_PASSWORD`, and `MYSQL_DATABASE` to your MySQL server. Set `ADMIN_EMAIL` and `ADMIN_PASSWORD` for the first admin login. The API creates that user on startup if the email is not already in `admins`.
 
-## 3. Create tables + security
-1. Supabase → **SQL Editor**
-2. Paste and run `frontend/supabase/schema.sql`
+## 2. Start MySQL and the API
 
-## 4. Create admin user
-1. Supabase → **Authentication → Users → Add user**
-2. Email + strong password (auto-confirm)
-3. **Authentication → Providers → Email**: turn **OFF** “Enable sign ups” so only you can be admin
+MySQL must be running locally (or reachable at `MYSQL_HOST`).
 
-Login at `/admin/login` with that **email** + password.
-
-## 5. Seed products (images in Supabase Storage)
-1. Supabase → **Project Settings → API** → copy **service_role** key  
-2. Add to `frontend/.env.local` (do not commit):
-
-```env
-SUPABASE_SERVICE_ROLE_KEY=your_service_role_secret
+```bash
+cd backend
+npm install
+npm run dev
 ```
 
-3. Run:
+On first start the API creates the database (if the MySQL user is allowed to) and the `products` and `admins` tables from `backend/sql/schema.sql`.
+
+API: `http://localhost:4000`  
+Health check: `http://localhost:4000/api/health`
+
+## 3. Start the website
 
 ```bash
 cd frontend
-npm run seed:supabase
+npm install --legacy-peer-deps
+npm start
 ```
 
-This uploads product images into the `product-images` bucket and inserts catalogue rows.
+Leave `REACT_APP_API_URL` empty in `frontend/.env.local` during development. The React dev server proxies `/api` to port 4000.
 
-## 6. Deploy on Hostinger Single
+Admin login: `/admin/login`
+
+## 4. Seed the catalogue
+
+```bash
+cd backend
+npm run seed
+```
+
+This downloads the catalogue images into `backend/uploads/seed/` and inserts the products.
+
+## 5. Deploy
+
+The React app is still a static build:
+
 ```bash
 cd frontend
 npm run build
 ```
-Upload contents of `frontend/build/` to `public_html`.  
-SPA routing uses `public/.htaccess`.
 
-## 7. SEO (after domain is live)
-1. Set in `.env.local` before build:
-   ```env
-   REACT_APP_SITE_URL=https://javionfasteners.com
-   ```
-2. Update `public/robots.txt` and `public/sitemap.xml` if the domain changes from `javionfasteners.com`.
-3. Rebuild (`npm run build`) and upload `build/`.
-4. In [Google Search Console](https://search.google.com/search-console), add the property and submit `https://javionfasteners.com/sitemap.xml`.
+Set `REACT_APP_API_URL` to the public API origin before building if the website and API are on different hosts. Set `PUBLIC_BASE_URL` on the API to that same public origin so image links keep working.
 
-## 8. AEO (Answer Engine Optimization)
-Already included in the app:
-- Rich JSON-LD (`Organization`, `WebSite`, `FAQPage`, `Product`, breadcrumbs)
-- Visible FAQ on `/contact` (short, citable answers)
-- `public/llms.txt` at `https://javionfasteners.com/llms.txt` for AI crawlers
-
-Keep FAQ answers factual and update contact details in `src/mock.js` + `public/llms.txt` when they change.
-
-## 9. GEO (Generative Engine Optimization)
-Already included:
-- Quotable entity definition on `/about` (+ speakable markup on home)
-- `LocalBusiness` schema with G.I.D.C Waghodia (Vadodara) geo coordinates
-- `AboutPage` + `HowTo` (request a quote) schema
-- Expanded `llms.txt` for generative citations
-
-Update plant coordinates in `src/seo/geo.js` if you have exact GPS for the facility.
+The API process has to stay running next to MySQL. Uploaded files live in `backend/uploads/`.
 
 ## Security notes
-- Never put the **service_role** key in the frontend bundle or git
-- Use only the **anon** key in `REACT_APP_SUPABASE_*`
-- RLS: public reads published products; logged-in admin can CRUD
-- Images live in Storage bucket `product-images`
+
+- Do not commit `backend/.env`
+- Admin routes require the login token issued by `POST /api/admin/login`
+- Public routes only return products with `is_published = 1`
+- Product images must be files uploaded through the API

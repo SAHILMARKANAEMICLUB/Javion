@@ -1,12 +1,51 @@
-import { PRODUCT_IMAGES_BUCKET, assertSupabaseConfigured, supabase } from '../lib/supabaseClient';
+const API_BASE = String(process.env.REACT_APP_API_URL || '').replace(/\/$/, '');
+const TOKEN_KEY = 'javion_admin_token';
+const UPLOAD_MARKER = '/uploads/';
 
-const STORAGE_PUBLIC_MARKER = `/storage/v1/object/public/${PRODUCT_IMAGES_BUCKET}/`;
+function getAdminToken() {
+  try {
+    return localStorage.getItem(TOKEN_KEY) || '';
+  } catch {
+    return '';
+  }
+}
 
-function throwSb(error, fallback = 'Request failed') {
-  const err = new Error(error?.message || fallback);
-  err.status = error?.status || 400;
-  err.code = error?.code;
-  throw err;
+function setAdminToken(token) {
+  if (token) localStorage.setItem(TOKEN_KEY, token);
+  else localStorage.removeItem(TOKEN_KEY);
+}
+
+async function request(path, { method = 'GET', body, auth = false } = {}) {
+  const headers = {};
+  if (auth) {
+    const token = getAdminToken();
+    if (token) headers.Authorization = `Bearer ${token}`;
+  }
+
+  let payload;
+  if (body instanceof FormData) {
+    payload = body;
+  } else if (body !== undefined) {
+    headers['Content-Type'] = 'application/json';
+    payload = JSON.stringify(body);
+  }
+
+  let response;
+  try {
+    response = await fetch(`${API_BASE}${path}`, { method, headers, body: payload });
+  } catch {
+    const err = new Error('Cannot reach the API. Start the backend and confirm MySQL is running.');
+    err.status = 0;
+    throw err;
+  }
+
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const err = new Error(data.message || 'Request failed');
+    err.status = response.status;
+    throw err;
+  }
+  return data;
 }
 
 function asList(value) {
@@ -38,17 +77,44 @@ function mapProduct(row) {
   };
 }
 
+export function isManagedUploadUrl(url) {
+  return Boolean(url && String(url).includes(UPLOAD_MARKER));
+}
+
+export function isAllowedImageUrl(url) {
+  const value = String(url || '').trim();
+  if (!value) return false;
+  if (isManagedUploadUrl(value)) return true;
+  return /^https?:\/\//i.test(value);
+}
+
+export function mediaUrl(src) {
+  if (!src) return '';
+  return src;
+}
+
+/** Map product so public routes keep using slug as `id`. */
+export function normalizeProduct(product) {
+  if (!product) return null;
+  const row = mapProduct(product);
+  return {
+    ...row,
+    dbId: row.id,
+    id: row.slug,
+  };
+}
+
 function toDbPayload(payload) {
   const image = payload.image || '';
   const gallery = asList(payload.gallery);
-  if (image && !isSupabaseStorageUrl(image)) {
-    const err = new Error('Product images must be uploaded to Storage (external URLs are not allowed).');
+  if (image && !isAllowedImageUrl(image)) {
+    const err = new Error('Product images must be an uploaded file or an http(s) URL.');
     err.status = 400;
     throw err;
   }
-  for (const g of gallery) {
-    if (!isSupabaseStorageUrl(g)) {
-      const err = new Error('Gallery images must be uploaded to Storage (external URLs are not allowed).');
+  for (const item of gallery) {
+    if (!isAllowedImageUrl(item)) {
+      const err = new Error('Gallery images must be uploaded files or http(s) URLs.');
       err.status = 400;
       throw err;
     }
@@ -72,297 +138,112 @@ function toDbPayload(payload) {
   };
 }
 
-/** Map product so public routes keep using slug as `id`. */
-export function normalizeProduct(product) {
-  if (!product) return null;
-  const row = mapProduct(product);
-  return {
-    ...row,
-    dbId: row.id,
-    id: row.slug,
-  };
-}
-
-export function mediaUrl(src) {
-  if (!src) return '';
-  return src;
-}
-
-export function isSupabaseStorageUrl(url) {
-  return Boolean(url && String(url).includes(STORAGE_PUBLIC_MARKER));
-}
-
-export function storagePathFromUrl(url) {
-  if (!isSupabaseStorageUrl(url)) return null;
-  const idx = String(url).indexOf(STORAGE_PUBLIC_MARKER);
-  if (idx === -1) return null;
-  const path = decodeURIComponent(String(url).slice(idx + STORAGE_PUBLIC_MARKER.length));
-  if (!path || path.includes('..')) return null;
-  return path;
-}
-
-async function removeStorageUrls(urls) {
-  const paths = (urls || []).map(storagePathFromUrl).filter(Boolean);
-  if (!paths.length) return;
-  const { error } = await supabase.storage.from(PRODUCT_IMAGES_BUCKET).remove(paths);
-  if (error) {
-    // Non-fatal for product delete if file already gone
-    console.warn('[javion] storage cleanup:', error.message);
-  }
-}
-
 export async function fetchProducts(params = {}) {
-  assertSupabaseConfigured();
-  let q = supabase
-    .from('products')
-    .select('*')
-    .eq('is_published', true)
-    .order('sort_order', { ascending: true })
-    .order('name', { ascending: true });
-
-  if (params.category && params.category !== 'All') {
-    q = q.eq('category', params.category);
-  }
-  if (params.q) {
-    const safe = String(params.q).replace(/[%_,]/g, ' ').trim();
-    if (safe) {
-      q = q.or(`name.ilike.%${safe}%,description.ilike.%${safe}%,slug.ilike.%${safe}%`);
-    }
-  }
-
-  const { data, error } = await q;
-  if (error) throwSb(error, 'Failed to list products');
+  const query = new URLSearchParams();
+  if (params.category && params.category !== 'All') query.set('category', params.category);
+  if (params.q) query.set('q', params.q);
+  const suffix = query.toString() ? `?${query}` : '';
+  const data = await request(`/api/products${suffix}`);
   return (data || []).map(normalizeProduct);
 }
 
 export async function fetchCategories() {
-  assertSupabaseConfigured();
-  const { data, error } = await supabase
-    .from('products')
-    .select('category')
-    .eq('is_published', true)
-    .order('category', { ascending: true });
-  if (error) throwSb(error, 'Failed to list categories');
-  const cats = [...new Set((data || []).map((r) => r.category).filter(Boolean))];
-  return ['All', ...cats];
+  return request('/api/categories');
 }
 
 export async function fetchProductBySlug(slug) {
-  assertSupabaseConfigured();
-  const { data, error } = await supabase
-    .from('products')
-    .select('*')
-    .eq('slug', slug)
-    .eq('is_published', true)
-    .maybeSingle();
-  if (error) throwSb(error, 'Failed to get product');
-  if (!data) {
-    const err = new Error('Product not found');
-    err.status = 404;
-    throw err;
-  }
-  return normalizeProduct(data);
+  return normalizeProduct(await request(`/api/products/${encodeURIComponent(slug)}`));
 }
 
 export async function fetchRelatedProducts(slug, limit = 3) {
-  assertSupabaseConfigured();
-  const current = await fetchProductBySlug(slug);
-  const { data: sameCat, error: e1 } = await supabase
-    .from('products')
-    .select('*')
-    .eq('is_published', true)
-    .eq('category', current.category)
-    .neq('slug', slug)
-    .order('sort_order', { ascending: true });
-  if (e1) throwSb(e1, 'Failed to get related products');
-
-  const { data: others, error: e2 } = await supabase
-    .from('products')
-    .select('*')
-    .eq('is_published', true)
-    .neq('category', current.category)
-    .neq('slug', slug)
-    .order('sort_order', { ascending: true });
-  if (e2) throwSb(e2, 'Failed to get related products');
-
-  return [...(sameCat || []), ...(others || [])].slice(0, limit).map(normalizeProduct);
+  const data = await request(`/api/products/${encodeURIComponent(slug)}/related?limit=${limit}`);
+  return (data || []).map(normalizeProduct);
 }
 
 export async function adminLogin(email, password) {
-  assertSupabaseConfigured();
-  const { data, error } = await supabase.auth.signInWithPassword({
-    email: String(email || '').trim(),
-    password: String(password || ''),
+  const data = await request('/api/admin/login', {
+    method: 'POST',
+    body: { email: String(email || '').trim(), password: String(password || '') },
   });
-  if (error) throwSb(error, 'Invalid email or password');
+  setAdminToken(data.token);
   return {
     ok: true,
-    username: data.user?.email || email,
+    username: data.username || email,
     must_change_password: false,
   };
 }
 
 export async function adminLogout() {
-  assertSupabaseConfigured();
-  await supabase.auth.signOut();
+  try {
+    await request('/api/admin/logout', { method: 'POST', auth: true });
+  } finally {
+    setAdminToken('');
+  }
 }
 
 export async function adminMe() {
-  assertSupabaseConfigured();
-  const { data, error } = await supabase.auth.getUser();
-  if (error || !data?.user) {
+  if (!getAdminToken()) {
     const err = new Error('Not authenticated');
     err.status = 401;
     throw err;
   }
-  return {
-    id: data.user.id,
-    username: data.user.email,
-    must_change_password: false,
-  };
+  return request('/api/admin/me', { auth: true });
 }
 
 export async function adminChangePassword(currentPassword, newPassword) {
-  assertSupabaseConfigured();
-  const { data: userData, error: userErr } = await supabase.auth.getUser();
-  if (userErr || !userData?.user?.email) throwSb(userErr, 'Not authenticated');
-
-  const email = userData.user.email;
-  const { error: reauthError } = await supabase.auth.signInWithPassword({
-    email,
-    password: currentPassword,
+  return request('/api/admin/password', {
+    method: 'POST',
+    auth: true,
+    body: { currentPassword, newPassword },
   });
-  if (reauthError) {
-    const err = new Error('Current password is incorrect');
-    err.status = 400;
-    throw err;
-  }
-
-  const { error } = await supabase.auth.updateUser({ password: newPassword });
-  if (error) throwSb(error, 'Failed to change password');
-  return { ok: true, detail: 'Password updated' };
 }
 
 export async function adminListProducts(params = {}) {
-  assertSupabaseConfigured();
-  let q = supabase
-    .from('products')
-    .select('*')
-    .order('sort_order', { ascending: true })
-    .order('name', { ascending: true });
-
-  if (params.category && params.category !== 'All') {
-    q = q.eq('category', params.category);
-  }
-  if (params.q) {
-    const safe = String(params.q).replace(/[%_,]/g, ' ').trim();
-    if (safe) {
-      q = q.or(`name.ilike.%${safe}%,description.ilike.%${safe}%,slug.ilike.%${safe}%`);
-    }
-  }
-
-  const { data, error } = await q;
-  if (error) throwSb(error, 'Failed to list products');
+  const query = new URLSearchParams();
+  if (params.category && params.category !== 'All') query.set('category', params.category);
+  if (params.q) query.set('q', params.q);
+  const suffix = query.toString() ? `?${query}` : '';
+  const data = await request(`/api/admin/products${suffix}`, { auth: true });
   return (data || []).map(mapProduct);
 }
 
 export async function adminGetProduct(id) {
-  assertSupabaseConfigured();
-  const { data, error } = await supabase.from('products').select('*').eq('id', id).maybeSingle();
-  if (error) throwSb(error, 'Failed to get product');
-  if (!data) {
-    const err = new Error('Product not found');
-    err.status = 404;
-    throw err;
-  }
-  return mapProduct(data);
+  return mapProduct(await request(`/api/admin/products/${encodeURIComponent(id)}`, { auth: true }));
 }
 
 export async function adminCreateProduct(payload) {
-  assertSupabaseConfigured();
-  const row = toDbPayload(payload);
-  const { data, error } = await supabase.from('products').insert(row).select('*').single();
-  if (error) throwSb(error, 'Failed to create product');
-  return mapProduct(data);
+  return mapProduct(
+    await request('/api/admin/products', { method: 'POST', auth: true, body: toDbPayload(payload) })
+  );
 }
 
 export async function adminUpdateProduct(id, payload) {
-  assertSupabaseConfigured();
-  const { data: current, error: curErr } = await supabase
-    .from('products')
-    .select('*')
-    .eq('id', id)
-    .maybeSingle();
-  if (curErr) throwSb(curErr, 'Failed to load product');
-  if (!current) {
-    const err = new Error('Product not found');
-    err.status = 404;
-    throw err;
-  }
-
-  const row = toDbPayload({ ...mapProduct(current), ...payload });
-  const { data, error } = await supabase.from('products').update(row).eq('id', id).select('*').single();
-  if (error) throwSb(error, 'Failed to update product');
-
-  const oldUrls = [current.image, ...asList(current.gallery)];
-  const newUrls = [data.image, ...asList(data.gallery)];
-  const keep = new Set(newUrls.filter(Boolean));
-  const removed = oldUrls.filter((u) => u && isSupabaseStorageUrl(u) && !keep.has(u));
-  await removeStorageUrls(removed);
-
-  return mapProduct(data);
+  return mapProduct(
+    await request(`/api/admin/products/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      auth: true,
+      body: toDbPayload(payload),
+    })
+  );
 }
 
 export async function adminDeleteProduct(id) {
-  assertSupabaseConfigured();
-  const { data: current, error: curErr } = await supabase
-    .from('products')
-    .select('*')
-    .eq('id', id)
-    .maybeSingle();
-  if (curErr) throwSb(curErr, 'Failed to load product');
-  if (!current) {
-    const err = new Error('Product not found');
-    err.status = 404;
-    throw err;
-  }
-
-  const { error } = await supabase.from('products').delete().eq('id', id);
-  if (error) throwSb(error, 'Failed to delete product');
-
-  await removeStorageUrls([current.image, ...asList(current.gallery)]);
-  return { ok: true, deleted_id: Number(id) };
+  return request(`/api/admin/products/${encodeURIComponent(id)}`, { method: 'DELETE', auth: true });
 }
 
 export async function adminUploadImages(files) {
-  assertSupabaseConfigured();
   const list = Array.from(files || []).filter(Boolean);
   if (!list.length) throw new Error('No files selected');
-
-  const urls = [];
-  for (const file of list) {
-    const ext = (file.name.split('.').pop() || 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '') || 'jpg';
-    const path = `${Date.now()}-${Math.random().toString(36).slice(2, 10)}.${ext}`;
-    const { error } = await supabase.storage.from(PRODUCT_IMAGES_BUCKET).upload(path, file, {
-      cacheControl: '3600',
-      upsert: false,
-      contentType: file.type || undefined,
-    });
-    if (error) throwSb(error, 'Upload failed');
-    const { data } = supabase.storage.from(PRODUCT_IMAGES_BUCKET).getPublicUrl(path);
-    urls.push(data.publicUrl);
-  }
-
-  return { urls, url: urls[0] };
+  const body = new FormData();
+  list.forEach((file) => body.append('files', file));
+  return request('/api/admin/uploads', { method: 'POST', auth: true, body });
 }
 
 export async function adminDeleteUpload(url) {
-  assertSupabaseConfigured();
-  if (!isSupabaseStorageUrl(url)) {
+  if (!isManagedUploadUrl(url)) {
     const err = new Error('Only uploaded product images can be deleted this way');
     err.status = 400;
     throw err;
   }
-  await removeStorageUrls([url]);
-  return { ok: true };
+  return request('/api/admin/uploads', { method: 'DELETE', auth: true, body: { url } });
 }

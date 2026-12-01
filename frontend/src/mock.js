@@ -752,10 +752,11 @@ export const ABOUT_STORY = {
     alt: 'Javion Industries facility exterior in Vadodara',
   },
   gallery: [
-    { src: CINEMATIC_IMG.factoryFloor, alt: 'Production floor' },
-    { src: CINEMATIC_IMG.threading, alt: 'Thread rolling' },
-    { src: CINEMATIC_IMG.qualityCheck, alt: 'Quality inspection' },
-    { src: CINEMATIC_IMG.warehouse, alt: 'Finished goods' },
+    { src: '/images/about/thread-profile.jpg', alt: 'High quality threading with precise pitch and finish' },
+    { src: '/images/about/cold-forming.jpg', alt: 'Cold forming machine producing fasteners' },
+    { src: '/images/about/packing.jpg', alt: 'Finished fasteners packed for dispatch' },
+    { src: '/images/about/production-line.jpg', alt: 'Production line with wire coil and formed parts' },
+    { src: '/images/about/quality-check.jpg', alt: 'Dimensional inspection of a hex bolt' },
   ],
 };
 

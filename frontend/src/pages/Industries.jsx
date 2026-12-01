@@ -3,18 +3,11 @@ import { Link } from 'react-router-dom';
 import { gsap } from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { ArrowRight } from 'lucide-react';
-import {
-  INDUSTRIES,
-  INDUSTRIES_SCROLL_VIDEO,
-  INDUSTRIES_SCROLL_VIDEO_POSTER,
-  onCinematicImgError,
-} from '../mock';
-import ScrollScrubVideo from '../components/cinematic/ScrollScrubVideo';
+import { INDUSTRIES, onCinematicImgError } from '../mock';
 import IndustryCardScrollVideo from '../components/cinematic/IndustryCardScrollVideo';
 import { headlineBlurIn } from '../utils/cinematicAnimations';
 import useReducedMotion from '../hooks/useReducedMotion';
 import ProductsNav from '../components/ProductsNav';
-import IndustriesWeServe from '../components/cinematic/IndustriesWeServe';
 import Seo from '../components/Seo';
 import { PAGE_SEO } from '../seo/site';
 import './Cinematic.css';
@@ -74,20 +67,7 @@ export default function Industries() {
       <Seo {...PAGE_SEO.industries} />
       <ProductsNav active="industries" />
 
-      {/* Scroll-scrub assembly: frame sequence (default) or MP4 when INDUSTRIES_SCROLL_VIDEO is set */}
-      <div className="ind-page-flow">
-        {INDUSTRIES_SCROLL_VIDEO ? (
-          <ScrollScrubVideo
-            src={INDUSTRIES_SCROLL_VIDEO}
-            poster={INDUSTRIES_SCROLL_VIDEO_POSTER}
-            reduced={reduced}
-          />
-        ) : (
-          <IndustriesWeServe reduced={reduced} />
-        )}
-      </div>
-
-      <section className="ind-page-intro relative z-[1] px-8 md:px-16 pt-16 md:pt-24 pb-10 md:pb-14">
+      <section className="ind-page-intro relative z-[1] px-8 md:px-16 pt-28 md:pt-32 pb-10 md:pb-14">
         <div className="cin-eyebrow ind-page-reveal">Industries we cater</div>
         <h1
           className="font-display mt-4 cin-heading ind-page-headline max-w-3xl"

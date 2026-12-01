@@ -46,16 +46,17 @@ export default function IndustryCardScrollVideo({ src, poster, alt, reduced }) {
     video.loop = true;
     video.preload = 'auto';
 
-    const onCanPlay = () => {
-      setShowPoster(false);
-      ScrollTrigger.refresh();
-    };
-    video.addEventListener('canplay', onCanPlay);
-    if (video.readyState >= 3) setShowPoster(false);
+    const reveal = () => setShowPoster(false);
+    video.addEventListener('loadeddata', reveal);
+    video.addEventListener('playing', reveal);
+    if (video.readyState >= 2) reveal();
 
     const play = () => {
       setActiveIndustryVideo(video);
-      video.play().catch(() => {});
+      const start = video.play();
+      if (start && typeof start.then === 'function') {
+        start.then(reveal).catch(() => {});
+      }
     };
 
     const stop = () => {
@@ -65,8 +66,8 @@ export default function IndustryCardScrollVideo({ src, poster, alt, reduced }) {
 
     const st = ScrollTrigger.create({
       trigger: wrap,
-      start: 'top 72%',
-      end: 'bottom 28%',
+      start: 'top 92%',
+      end: 'bottom 18%',
       onEnter: play,
       onEnterBack: play,
       onLeave: stop,
@@ -76,7 +77,8 @@ export default function IndustryCardScrollVideo({ src, poster, alt, reduced }) {
     if (st.isActive) play();
 
     return () => {
-      video.removeEventListener('canplay', onCanPlay);
+      video.removeEventListener('loadeddata', reveal);
+      video.removeEventListener('playing', reveal);
       stop();
       st.kill();
     };
@@ -104,7 +106,6 @@ export default function IndustryCardScrollVideo({ src, poster, alt, reduced }) {
       <video
         ref={videoRef}
         src={loadVideo ? src : undefined}
-        poster={poster}
         muted
         playsInline
         loop

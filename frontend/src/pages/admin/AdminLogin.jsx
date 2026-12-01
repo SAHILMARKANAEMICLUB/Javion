@@ -86,7 +86,7 @@ export default function AdminLogin() {
       <form className="admin-card" onSubmit={onSubmit} noValidate>
         <div className="admin-eyebrow">Admin</div>
         <h1 className="admin-title">Sign in</h1>
-        <p className="admin-muted">Use your Supabase admin email and password.</p>
+        <p className="admin-muted">Use the admin email and password from the backend environment file.</p>
 
         <label className="admin-label">
           Email

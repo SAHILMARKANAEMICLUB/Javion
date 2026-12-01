@@ -189,7 +189,7 @@ export default function Products() {
       <section className="relative z-[1] px-8 md:px-16 py-10 md:py-14" aria-label="Product list">
         {error && (
           <p className="font-body text-[14px] mb-6" style={{ color: '#b42318' }}>
-            {error}. Check your Supabase connection in `.env.local`.
+            {error}. Check that the API is running and MySQL is reachable.
           </p>
         )}
         {!loading && !error && !visible.length && (

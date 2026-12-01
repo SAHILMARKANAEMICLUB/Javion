@@ -7,7 +7,8 @@ import {
   adminGetProduct,
   adminUpdateProduct,
   adminUploadImages,
-  isSupabaseStorageUrl,
+  isAllowedImageUrl,
+  isManagedUploadUrl,
   mediaUrl,
 } from '../../api/productsApi';
 import '../Admin.css';
@@ -49,12 +50,12 @@ function slugify(value) {
 }
 
 function isManagedUpload(url) {
-  return isSupabaseStorageUrl(url);
+  return isManagedUploadUrl(url);
 }
 
 function isValidImageRef(value) {
   if (!value) return false;
-  return isManagedUpload(value);
+  return isAllowedImageUrl(value);
 }
 
 function validateForm(form) {
@@ -87,10 +88,10 @@ function validateForm(form) {
   if (!form.finish.trim()) errors.finish = 'Finish is required.';
 
   if (!image) errors.image = 'Main image is required. Upload a file.';
-  else if (!isValidImageRef(image)) errors.image = 'Upload an image file (external URLs are not allowed).';
+  else if (!isValidImageRef(image)) errors.image = 'Use an uploaded file or an http(s) image URL.';
 
   const badGallery = (form.gallery || []).find((url) => !isValidImageRef(url));
-  if (badGallery) errors.gallery = 'Gallery images must be uploaded files (not external URLs).';
+  if (badGallery) errors.gallery = 'Gallery images must be uploaded files or http(s) URLs.';
 
   if (Number.isNaN(sortOrder)) errors.sort_order = 'Sort order must be a number.';
   else if (sortOrder < 0) errors.sort_order = 'Sort order cannot be negative.';
@@ -521,7 +522,7 @@ export default function AdminProductForm() {
               onClick={() => mainInputRef.current?.click()}
             >
               <ImagePlus size={22} strokeWidth={1.75} />
-              <span>Upload image file only — stored in Supabase (no external URLs)</span>
+              <span>Upload image file only — stored on the server (no external URLs)</span>
             </button>
           )}
           {show('image') ? <span className="admin-field-error">{fieldErrors.image}</span> : null}
