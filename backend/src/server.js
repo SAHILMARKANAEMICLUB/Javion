@@ -430,6 +430,17 @@ export async function createApp() {
   app.post('/api/admin/uploads', requireAdmin, upload.array('files', 12), asyncRoute(adminUpload));
   app.delete('/api/admin/uploads', requireAdmin, asyncRoute(adminDeleteUpload));
 
+  const siteIndex = path.join(config.siteDir, 'index.html');
+  const siteReady = await fs.access(siteIndex).then(() => true).catch(() => false);
+  if (siteReady) {
+    app.use(express.static(config.siteDir));
+    app.get('*', (req, res, next) => {
+      if (req.path.startsWith('/api') || req.path.startsWith('/uploads')) return next();
+      res.sendFile(siteIndex);
+    });
+    console.log(`[javion] Website ${config.siteDir}`);
+  }
+
   app.use((error, _req, res, _next) => {
     if (error instanceof multer.MulterError) {
       const message = error.code === 'LIMIT_FILE_SIZE' ? 'Image must be 5 MB or smaller.' : error.message;

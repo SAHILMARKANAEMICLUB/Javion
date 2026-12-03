@@ -28,4 +28,5 @@ export const config = {
   publicBaseUrl: String(process.env.PUBLIC_BASE_URL || `http://localhost:${port}`).replace(/\/$/, ''),
   uploadsDir: path.join(root, 'uploads'),
   schemaPath: path.join(root, 'sql', 'schema.sql'),
+  siteDir: path.resolve(root, '../public'),
 };
