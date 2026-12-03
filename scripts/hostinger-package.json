@@ -1,0 +1,8 @@
+{
+  "name": "javion",
+  "private": true,
+  "scripts": {
+    "build": "npm install --prefix backend",
+    "start": "node backend/src/server.js"
+  }
+}

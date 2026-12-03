@@ -1,13 +1,13 @@
-import fs from 'fs/promises';
+import fs from 'fs';
+import fsPromises from 'fs/promises';
 import path from 'path';
-import { fileURLToPath } from 'url';
 import express from 'express';
 import cors from 'cors';
 import jwt from 'jsonwebtoken';
 import bcrypt from 'bcryptjs';
 import multer from 'multer';
 import { config } from './config.js';
-import { getPool, initDb, mapProduct } from './db.js';
+import { getDbError, getPool, initDb, mapProduct } from './db.js';
 
 const UPLOAD_MARKER = '/uploads/';
 
@@ -57,7 +57,7 @@ function isManagedUpload(url) {
 
 async function fileExists(abs) {
   try {
-    const stat = await fs.stat(abs);
+    const stat = await fsPromises.stat(abs);
     return stat.isFile();
   } catch {
     return false;
@@ -123,7 +123,7 @@ async function deleteUploadIfUnused(url, exceptId) {
   if (!isManagedUpload(url)) return;
   if (await urlUsedByOtherProduct(url, exceptId)) return;
   const abs = resolveUploadPath(url);
-  if (abs) await fs.unlink(abs).catch(() => {});
+  if (abs) await fsPromises.unlink(abs).catch(() => {});
 }
 
 function requireAdmin(req, _res, next) {
@@ -386,7 +386,7 @@ async function adminDeleteUpload(req, res) {
     throw new HttpError(400, 'This image is still used by a product');
   }
   const abs = resolveUploadPath(url);
-  if (abs) await fs.unlink(abs).catch(() => {});
+  if (abs) await fsPromises.unlink(abs).catch(() => {});
   res.json({ ok: true });
 }
 
@@ -400,16 +400,21 @@ function asyncRoute(handler) {
   };
 }
 
-export async function createApp() {
-  await fs.mkdir(config.uploadsDir, { recursive: true });
-  await initDb();
+export function createApp() {
+  fs.mkdirSync(config.uploadsDir, { recursive: true });
 
   const app = express();
+  app.set('trust proxy', true);
   app.use(cors());
   app.use(express.json({ limit: '1mb' }));
   app.use(UPLOAD_MARKER.replace(/\/$/, ''), express.static(config.uploadsDir, { maxAge: '7d' }));
 
   app.get('/api/health', (_req, res) => {
+    const databaseError = getDbError();
+    if (databaseError) {
+      res.status(503).json({ ok: false, database: 'mysql', message: databaseError.message });
+      return;
+    }
     res.json({ ok: true, database: 'mysql' });
   });
 
@@ -431,7 +436,7 @@ export async function createApp() {
   app.delete('/api/admin/uploads', requireAdmin, asyncRoute(adminDeleteUpload));
 
   const siteIndex = path.join(config.siteDir, 'index.html');
-  const siteReady = await fs.access(siteIndex).then(() => true).catch(() => false);
+  const siteReady = fs.existsSync(siteIndex);
   if (siteReady) {
     app.use(express.static(config.siteDir));
     app.get('*', (req, res, next) => {
@@ -440,6 +445,11 @@ export async function createApp() {
     });
     console.log(`[javion] Website ${config.siteDir}`);
   }
+
+  initDb().catch((error) => {
+    console.error('[javion] Database is not ready. The site stays online.');
+    console.error(error.message || error);
+  });
 
   app.use((error, _req, res, _next) => {
     if (error instanceof multer.MulterError) {
@@ -455,19 +465,9 @@ export async function createApp() {
   return app;
 }
 
-const isDirectRun = process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
-
-if (isDirectRun) {
-  createApp()
-    .then((app) => {
-      app.listen(config.port, () => {
-        console.log(`[javion] API http://localhost:${config.port}`);
-        console.log(`[javion] MySQL ${config.mysql.user}@${config.mysql.host}:${config.mysql.port}/${config.mysql.database}`);
-      });
-    })
-    .catch((error) => {
-      console.error('[javion] Failed to start API.');
-      console.error(error.message || error);
-      process.exit(1);
-    });
-}
+const app = createApp();
+app.listen(config.port, '0.0.0.0', () => {
+  console.log(`[javion] listening on 0.0.0.0:${config.port}`);
+  console.log(`[javion] site ${config.siteDir}`);
+  console.log(`[javion] MySQL ${config.mysql.user}@${config.mysql.host}:${config.mysql.port}/${config.mysql.database}`);
+});

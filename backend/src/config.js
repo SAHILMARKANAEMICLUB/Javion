@@ -1,9 +1,12 @@
+import fs from 'fs';
 import dotenv from 'dotenv';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const platformPort = process.env.PORT;
 dotenv.config({ path: path.join(root, '.env') });
+if (platformPort) process.env.PORT = platformPort;
 
 const port = Number(process.env.PORT) || 4000;
 const database = process.env.MYSQL_DATABASE || 'javion';
@@ -28,5 +31,7 @@ export const config = {
   publicBaseUrl: String(process.env.PUBLIC_BASE_URL || `http://localhost:${port}`).replace(/\/$/, ''),
   uploadsDir: path.join(root, 'uploads'),
   schemaPath: path.join(root, 'sql', 'schema.sql'),
-  siteDir: path.resolve(root, '../public'),
+  siteDir: [path.resolve(root, '../public'), path.resolve(root, '../public_html')].find((dir) =>
+    fs.existsSync(path.join(dir, 'index.html'))
+  ) || path.resolve(root, '../public'),
 };

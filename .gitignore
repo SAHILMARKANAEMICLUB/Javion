@@ -28,6 +28,7 @@ next-env.d.ts
 # Production builds
 /build
 /public
+javion-hostinger.zip
 dist/
 dist
 

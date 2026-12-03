@@ -4,10 +4,19 @@ import bcrypt from 'bcryptjs';
 import { config } from './config.js';
 
 let pool;
+let dbError = null;
 
 export function getPool() {
-  if (!pool) throw new Error('Database is not connected');
+  if (!pool) {
+    const error = new Error(dbError?.message || 'Database is not connected');
+    error.status = 503;
+    throw error;
+  }
   return pool;
+}
+
+export function getDbError() {
+  return dbError;
 }
 
 function asList(value) {
@@ -48,6 +57,17 @@ export function mapProduct(row) {
 }
 
 export async function initDb() {
+  dbError = null;
+  try {
+    return await connectDb();
+  } catch (error) {
+    dbError = error;
+    pool = null;
+    throw error;
+  }
+}
+
+async function connectDb() {
   const bootstrap = await mysql.createConnection({
     host: config.mysql.host,
     port: config.mysql.port,
@@ -63,9 +83,8 @@ export async function initDb() {
       `CREATE DATABASE IF NOT EXISTS \`${config.mysql.database}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`
     );
   } catch (error) {
-    // Shared hosts such as Hostinger already create the database and deny CREATE DATABASE.
-    const denied = error.code === 'ER_DBACCESS_DENIED_ERROR' || error.errno === 1044;
-    if (!denied) throw error;
+    // Hostinger creates the database in hPanel and does not allow CREATE DATABASE.
+    console.warn('[javion] Skipping CREATE DATABASE:', error.message);
   }
   await bootstrap.end();
 
